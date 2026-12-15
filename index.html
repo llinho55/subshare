@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>SubShare OAU · Split a bill</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cg%20transform%3D%22rotate%2830%2016%2016%29%22%3E%3Cpath%20fill%3D%22%232e2130%22%20d%3D%22M14.25%20.096a16%2016%200%200%200%200%2031.808Z%22/%3E%3Cpath%20fill%3D%22%23984329%22%20d%3D%22M17.75%20.096a16%2016%200%200%201%200%2031.808Z%22/%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+<script defer src="app.js"></script>
+</head>
+<body>
+<header>
+  <a class="brand" href="./"><i aria-hidden="true"></i>SubShare <small>OAU</small></a>
+</header>
+<main>
+  <section id="start" class="grid" hidden>
+    <div class="intro">
+      <h1>One bill.<br><em>Everyone’s share.</em></h1>
+      <p>Split the cost, send one link and see who’s paid.</p>
+      <div class="campus" aria-hidden="true">
+        <div class="sun"></div><div class="tower"></div><div class="hall"></div><div class="steps"></div>
+      </div>
+    </div>
+    <form id="create" class="paper">
+      <h2>Create a room</h2>
+      <label>What’s the bill for?
+        <input id="bill" required placeholder="Cooking gas refill" pattern=".*\S.*">
+      </label>
+      <label>Total amount (₦)
+        <input id="amount" required inputmode="decimal" placeholder="15,000.00">
+      </label>
+      <label>How many people are splitting it? (2–20)
+        <input id="people" type="number" min="2" max="20" step="1" required inputmode="numeric" placeholder="3">
+      </label>
+      <output id="estimate"></output>
+      <div class="actions" id="totals" hidden></div>
+      <p class="error" id="createError" role="alert"></p>
+      <button id="createSubmit">Create Room</button>
+    </form>
+    <section id="ready" class="paper" hidden>
+      <h2>Your room is ready</h2>
+      <div id="share">
+        <button id="prepare" class="secondary" hidden>Share reminder</button>
+        <div id="preview" hidden>
+          <label>Message<textarea id="message" rows="5" readonly></textarea></label>
+          <div class="actions">
+            <button id="send" hidden>Share bill</button>
+            <button id="copyMessage" class="secondary">Copy message</button>
+          </div>
+          <p id="feedback" role="status"></p>
+        </div>
+        <label>Room link<input id="link" readonly></label>
+        <button id="copy" class="secondary">Copy room link</button>
+        <p id="copied" role="status"></p>
+      </div>
+      <a class="button" id="open">Open room</a>
+    </section>
+  </section>
+  <section id="room" hidden>
+    <a href="./" class="back">＋ Create another room</a>
+    <p id="notice" role="status"></p>
+    <div id="details" class="grid" hidden>
+      <section>
+        <h1 id="title"></h1>
+        <p id="total"></p>
+        <div class="summary">Per person<strong id="shareAmount"></strong><span id="rounding"></span></div>
+        <div class="row"><b id="count"></b><button class="text" id="refresh">Refresh</button></div>
+        <progress id="progress" aria-label="Paid shares"></progress>
+        <div class="balances" aria-live="polite">
+          <div>Collected<strong id="collected"></strong></div>
+          <div>Remaining<strong id="remaining"></strong></div>
+        </div>
+        <h2 id="full" hidden>Fully paid</h2>
+        <button id="pay">Pay My Share</button>
+        <form id="checkout" hidden>
+          <label>Your name<input id="member" autocomplete="name" required pattern=".*\S.*"></label>
+          <label>Email address<input id="email" type="email" autocomplete="email" required></label>
+          <p>Use the same email to resume a pending checkout.</p>
+          <p class="error" id="checkoutError" role="alert"></p>
+          <button>Continue to Novac</button>
+        </form>
+      </section>
+      <aside class="paper" id="ledger">
+        <h2>Confirmed payments</h2>
+        <p id="empty">Nobody has paid yet.</p>
+        <ul id="names"></ul>
+      </aside>
+    </div>
+    <button id="retry" hidden>Try again</button>
+  </section>
+</main>
+</body>
+</html>
