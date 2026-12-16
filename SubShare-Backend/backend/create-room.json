@@ -1,0 +1,306 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "subshare/create-room",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "6b1b48f0-5724-4297-b2d6-eb48aaf9c8cf",
+      "name": "Webhook"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body ?? {};\n\nconst title = typeof body.bill_title === 'string' ? body.bill_title.trim() : '';\nconst amount = typeof body.total_amount_ngn === 'string' ? body.total_amount_ngn.trim() : '';\nconst memberCount = body.member_count;\n\nfunction invalid(error) {\n  return [{ json: { valid: false, error } }];\n}\n\nif (!title || title.length > 80) {\n  return invalid('Enter a bill title between 1 and 80 characters.');\n}\n\nif (!/^\\d+(\\.\\d{1,2})?$/.test(amount)) {\n  return invalid('Enter the amount as text without commas, for example \"15000.00\".');\n}\n\nif (!Number.isInteger(memberCount) || memberCount < 2 || memberCount > 20) {\n  return invalid('Enter a whole number of people between 2 and 20.');\n}\n\nconst [naira, kobo = ''] = amount.split('.');\nconst totalKobo = Number(naira) * 100 + Number(kobo.padEnd(2, '0'));\n\nif (!Number.isSafeInteger(totalKobo) || totalKobo < memberCount) {\n  return invalid('Enter a valid amount that gives each person at least one kobo.');\n}\n\nreturn [{\n  json: {\n    valid: true,\n    bill_title: title,\n    total_amount_kobo: totalKobo,\n    member_count: memberCount,\n  },\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "id": "958e25d2-bff7-4787-ace4-c3caf2e86834",
+      "name": "Validate Room"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c6193df4-e942-4dec-9d59-79f91fc78bae",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "id": "a7a8f7ba-6a5d-444d-982a-59aa2fc62f84",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { error: $json.error } }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        100
+      ],
+      "id": "6ba4a2d2-dd89-4181-97ee-da13ff0d32d8",
+      "name": "Invalid Room"
+    },
+    {
+      "parameters": {
+        "action": "generate",
+        "dataPropertyName": "room_token"
+      },
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [
+        660,
+        -100
+      ],
+      "id": "7f2cd305-f29a-4f54-86c7-fe6bc5f62ba4",
+      "name": "Crypto"
+    },
+    {
+      "parameters": {
+        "jsCode": "const room = $('Validate Room').first().json;\nconst token = $input.first().json.room_token;\n\nreturn [{\n  json: {\n    room_id: `ROOM-${token}`,\n    bill_title: room.bill_title,\n    total_amount_kobo: room.total_amount_kobo,\n    member_count: room.member_count,\n    currency: 'NGN',\n    novac_split_reference: '',\n    created_at: new Date().toISOString(),\n  },\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        -120
+      ],
+      "id": "7548d918-27ec-469d-9690-ec1e7cb6da8a",
+      "name": "Prepare Room"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Rooms"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "room_id",
+              "displayName": "room_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "bill_title",
+              "displayName": "bill_title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "total_amount_kobo",
+              "displayName": "total_amount_kobo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "member_count",
+              "displayName": "member_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "currency",
+              "displayName": "currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "novac_split_reference",
+              "displayName": "novac_split_reference",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1100,
+        -100
+      ],
+      "id": "0ca7a979-3be6-4919-b43c-40f52fdae251",
+      "name": "Google Sheets"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {\n  room_id: $('Prepare Room').first().json.room_id,\n  room_path: '?room=' + $('Prepare Room').first().json.room_id\n} }}",
+        "options": {
+          "responseCode": 201
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        -100
+      ],
+      "id": "e1c44f4d-b06e-462d-9ced-b901ce03ee91",
+      "name": "Respond to Webhook"
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate Room",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Room": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Crypto",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Invalid Room",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Crypto": {
+      "main": [
+        [
+          {
+            "node": "Prepare Room",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Room": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "name": "SubShare OAU - Create Room",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

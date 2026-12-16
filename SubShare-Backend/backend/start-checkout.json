@@ -1,0 +1,674 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "subshare/start-checkout",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "646a7957-3e69-49bb-a4dc-9bd6ecc9c8b6",
+      "name": "Webhook"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Rooms"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "room_id",
+              "lookupValue": "={{ $('Webhook').first().json.body?.room_id || '__missing_room__' }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        220,
+        0
+      ],
+      "id": "c7e32f80-4461-47a8-86a3-7c8f675b4098",
+      "name": "Find Room"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Payments"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "room_id",
+              "lookupValue": "={{ $('Webhook').first().json.body?.room_id || '__missing_room__' }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        440,
+        0
+      ],
+      "id": "00c5a222-448f-45c7-b1e0-4a5d92a941f1",
+      "name": "Find Payments",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const request = $('Webhook').first().json.body ?? {};\nconst room = $('Find Room').first().json;\nconst name = typeof request.member_name === 'string' ? request.member_name.trim() : '';\nconst email = typeof request.member_email === 'string'\n  ? request.member_email.trim().toLowerCase()\n  : '';\n\nfunction reply(statusCode, body) {\n  return [{ json: { start: false, statusCode, body } }];\n}\n\nif (!name || name.length > 80 || email.length > 254 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {\n  return reply(400, { error: 'Enter a name and valid email address.' });\n}\n\nif (!room.room_id) {\n  return reply(404, { error: 'Room not found.' });\n}\n\nconst activePayments = $input.all()\n  .map(item => item.json)\n  .filter(payment => ['PENDING', 'PAID'].includes(payment.status));\n\nconst sameMember = activePayments.filter(\n  payment => String(payment.member_email ?? '').trim().toLowerCase() === email\n);\n\nif (sameMember.some(payment => payment.status === 'PAID')) {\n  return reply(409, { error: 'This email has already paid for this room.' });\n}\n\nconst pending = sameMember.find(payment => payment.status === 'PENDING');\n\nif (pending?.checkout_url) {\n  return reply(200, {\n    transaction_reference: pending.transaction_reference,\n    checkout_url: pending.checkout_url,\n    amount_kobo: Number(pending.expected_amount_kobo),\n  });\n}\n\nif (pending) {\n  return reply(409, { error: 'A checkout is already pending for this email.' });\n}\n\nconst memberCount = Number(room.member_count);\nconst totalKobo = Number(room.total_amount_kobo);\n\nif (activePayments.length >= memberCount) {\n  return reply(409, { error: 'All shares have been reserved.' });\n}\n\nconst baseShare = Math.floor(totalKobo / memberCount);\nconst extraShares = totalKobo % memberCount;\nconst extraSharesUsed = activePayments.filter(\n  payment => Number(payment.expected_amount_kobo) === baseShare + 1\n).length;\nconst amountKobo = baseShare + (extraSharesUsed < extraShares ? 1 : 0);\n\nreturn [{\n  json: {\n    start: true,\n    room_id: room.room_id,\n    member_name: name,\n    member_email: email,\n    expected_amount_kobo: amountKobo,\n    currency: room.currency,\n    split_reference: String(room.novac_split_reference ?? '').trim(),\n  },\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "id": "6d31b5fa-bda4-47c5-8fcc-4e8d416bbd54",
+      "name": "Check Checkout"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d26379ab-4bcd-4706-8511-65ba00bef315",
+              "leftValue": "={{ $json.start }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        0
+      ],
+      "id": "61968c42-5bde-4482-a6b3-a24294c4a978",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.body }}",
+        "options": {
+          "responseCode": "={{ $json.statusCode }}"
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        100
+      ],
+      "id": "8518333c-26f3-4978-b48c-a5e74892e6d8",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "action": "generate",
+        "dataPropertyName": "payment_token"
+      },
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        -100
+      ],
+      "id": "93f32749-d102-49e0-82f2-ebed69dd08d4",
+      "name": "Save pending payment"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Payments"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "transaction_reference",
+              "displayName": "transaction_reference",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "room_id",
+              "displayName": "room_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "member_name",
+              "displayName": "member_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "member_email",
+              "displayName": "member_email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "expected_amount_kobo",
+              "displayName": "expected_amount_kobo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "currency",
+              "displayName": "currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "checkout_url",
+              "displayName": "checkout_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "paid_at",
+              "displayName": "paid_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1540,
+        -100
+      ],
+      "id": "5a652bbc-f9b9-46f6-a610-15967a9d053d",
+      "name": "Google Sheets"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.novacpayment.com/api/v1/initiate",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ (() => {\n  const payment = $('Prepare Payment').first().json;\n  const splitReference = $('Check Checkout').first().json.split_reference;\n  const returnPage = 'https://usesubshare.netlify.app/';\n\n  const nameParts = payment.member_name.trim().split(/\\s+/);\n\n  const firstName = nameParts[0];\n  const lastName = nameParts.slice(1).join(' ') || firstName;\n\n  const body = {\n    transactionReference: payment.transaction_reference,\n    amount: payment.expected_amount_kobo / 100,\n    currency: payment.currency,\n\n    redirectUrl: returnPage + '?room='\n      + encodeURIComponent(payment.room_id)\n      + '&ref='\n      + encodeURIComponent(payment.transaction_reference),\n\n    allowedPaymentOptions: 'CARD,PWBT,OPAY,USSD,PALMPAY',\n\n    checkoutCustomerData: {\n      email: payment.member_email,\n      firstName: firstName,\n      lastName: lastName\n    }\n  };\n\n  if (splitReference && splitReference.trim()) {\n    body.splitPaymentTransactionInfo = {\n      use_preconfiguration: false,\n      splitDetails: [{\n        split_reference_code: splitReference.trim(),\n        split_type: 'percent',\n        split_value: 99\n      }]\n    };\n  }\n\n  return body;\n})() }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        -100
+      ],
+      "id": "362e9799-bcc7-48b8-9617-6954acddda1e",
+      "name": "Initiate NOVAC"
+    },
+    {
+      "parameters": {
+        "jsCode": "const payment = $('Check Checkout').first().json;\nconst token = $input.first().json.payment_token;\n\nreturn [{\n  json: {\n    transaction_reference: `TXN-${token}`,\n    room_id: payment.room_id,\n    member_name: payment.member_name,\n    member_email: payment.member_email,\n    expected_amount_kobo: payment.expected_amount_kobo,\n    currency: payment.currency,\n    status: 'PENDING',\n    checkout_url: '',\n    created_at: new Date().toISOString(),\n    paid_at: '',\n  },\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        -100
+      ],
+      "id": "a20abc31-a1cc-466f-98b2-f7d695db4715",
+      "name": "Prepare Payment"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "bf82064c-77d1-409a-89e9-1302ebbe4f8b",
+              "leftValue": "={{ $json.status === true && $json.data?.transactionReference === $('Prepare Payment').first().json.transaction_reference && typeof $json.data?.paymentRedirectUrl === 'string' && $json.data.paymentRedirectUrl.startsWith('https://') }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1980,
+        -100
+      ],
+      "id": "694d2daf-125a-4f72-bea0-1414d5deb92a",
+      "name": "If1"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Payments"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "checkout_url": "={{ $('Initiate NOVAC').first().json.data.paymentRedirectUrl }}",
+            "transaction_reference": "={{ $('Prepare Payment').first().json.transaction_reference }}"
+          },
+          "matchingColumns": [
+            "transaction_reference"
+          ],
+          "schema": [
+            {
+              "id": "transaction_reference",
+              "displayName": "transaction_reference",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "room_id",
+              "displayName": "room_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "member_name",
+              "displayName": "member_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "member_email",
+              "displayName": "member_email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "expected_amount_kobo",
+              "displayName": "expected_amount_kobo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "currency",
+              "displayName": "currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "checkout_url",
+              "displayName": "checkout_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "paid_at",
+              "displayName": "paid_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2200,
+        -200
+      ],
+      "id": "563014b6-e9c9-4555-a6d9-b4a2b9e2cae8",
+      "name": "Google Sheets1"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ ({\n  transaction_reference: $json.transaction_reference,\n  checkout_url: $json.checkout_url,\n  amount_kobo: $('Prepare Payment').first().json.expected_amount_kobo\n}) }}",
+        "options": {
+          "responseCode": 201
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2420,
+        -200
+      ],
+      "id": "aac30dee-656a-4e73-8c05-935f0e13c24c",
+      "name": "Respond to Webhook1"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"error\":\"Novac did not return a checkout link.\"}",
+        "options": {
+          "responseCode": 502
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2200,
+        0
+      ],
+      "id": "4132b89f-4557-4948-b0ec-5c103ecccd13",
+      "name": "Respond to Webhook2"
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Find Room",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Room": {
+      "main": [
+        [
+          {
+            "node": "Find Payments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Payments": {
+      "main": [
+        [
+          {
+            "node": "Check Checkout",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Checkout": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Save pending payment",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save pending payment": {
+      "main": [
+        [
+          {
+            "node": "Prepare Payment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Initiate NOVAC",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Payment": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Initiate NOVAC": {
+      "main": [
+        [
+          {
+            "node": "If1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If1": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond to Webhook2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets1": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "name": "SubShare OAU - Start Checkout",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

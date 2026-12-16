@@ -1,0 +1,166 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "path": "subshare/room",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "1875b134-056d-4fbc-b50b-8522d0f58785",
+      "name": "Webhook"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Rooms"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "room_id",
+              "lookupValue": "={{ $('Webhook').first().json.query.room || '__missing_room__' }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        220,
+        0
+      ],
+      "id": "71d814b4-78a8-4bf9-8225-be17a70f00bb",
+      "name": "Find Room",
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Payments"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "room_id",
+              "lookupValue": "={{ $('Webhook').first().json.query.room || '__missing_room__' }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        460,
+        -20
+      ],
+      "id": "81c34e41-074a-4eed-80d1-56bf245d62a4",
+      "name": "Find Payments",
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const room = $('Find Room').first().json;\n\nif (!room.room_id) {\n  return [{ json: { statusCode: 404, body: { error: 'Room not found.' } } }];\n}\n\nconst paidMembers = new Map();\n\nfor (const { json: payment } of $input.all()) {\n  const email = String(payment.member_email ?? '').trim().toLowerCase();\n\n  if (payment.status === 'PAID' && email && !paidMembers.has(email)) {\n    paidMembers.set(email, String(payment.member_name ?? '').trim());\n  }\n}\n\nconst memberCount = Number(room.member_count);\nconst totalKobo = Number(room.total_amount_kobo);\nconst baseShareKobo = Math.floor(totalKobo / memberCount);\n\nreturn [{\n  json: {\n    statusCode: 200,\n    body: {\n      room_id: room.room_id,\n      bill_title: room.bill_title,\n      currency: room.currency,\n      total_amount_kobo: totalKobo,\n      member_count: memberCount,\n      base_share_kobo: baseShareKobo,\n      extra_kobo_shares: totalKobo % memberCount,\n      paid_count: paidMembers.size,\n      paid_names: [...paidMembers.values()],\n      checkout_ready: true,\n    },\n  },\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        -40
+      ],
+      "id": "990c31d4-3be3-4fb4-8268-f6bf867e7ab3",
+      "name": "Build Room Response"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.body }}",
+        "options": {
+          "responseCode": "={{ $json.statusCode }} "
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        940,
+        -40
+      ],
+      "id": "901abd10-3312-4757-9af3-7f00601e04ec",
+      "name": "Respond to Webhook"
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Find Room",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Room": {
+      "main": [
+        [
+          {
+            "node": "Find Payments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Payments": {
+      "main": [
+        [
+          {
+            "node": "Build Room Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Room Response": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "name": "SubShare OAU - Get Room",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

@@ -1,0 +1,477 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "subshare/payment-webhook",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "2ed17f18-4326-473d-9e2c-f898d0985ed2",
+      "name": "Webhook"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body ?? {};\nconst data = body.data ?? {};\n\nconst reference =\n  data.transactionReference || data.reference || '';\n\nif (\n  typeof reference !== 'string' ||\n  !/^TXN-[a-zA-Z0-9-]{12,46}$/.test(reference)\n) {\n  return [{\n    json: {\n      valid: false,\n      error: 'Missing or invalid SubShare reference.'\n    }\n  }];\n}\n\nreturn [{\n  json: {\n    valid: true,\n    transaction_reference: reference,\n    webhook_status: String(\n      body.notifyType ?? data.status ?? ''\n    ).toLowerCase()\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "id": "2dc1c4bb-3441-46da-9503-a81c6ab15768",
+      "name": "Extract Reference"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "34c88bd5-f513-4155-8f8c-abc001297855",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "id": "213deab5-dc7d-42ef-8812-3e8639d839c6",
+      "name": "Has Reference"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Payments"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "transaction_reference",
+              "lookupValue": "={{ $('Extract Reference').first().json.transaction_reference }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        660,
+        -100
+      ],
+      "id": "c9fcdc15-33c7-40bc-b435-157bfcfb5b84",
+      "name": "Find Payments",
+      "alwaysOutputData": true,
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "url": "={{ 'https://api.novacpayment.com/api/v1/checkout/' + encodeURIComponent($('Extract Reference').first().json.transaction_reference) + '/verify' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        -100
+      ],
+      "id": "e02fa7ce-67c7-451c-a6f3-fea2dbbb6cf1",
+      "name": "Verify with NOVAC"
+    },
+    {
+      "parameters": {
+        "jsCode": "const verified = $input.first().json;\nconst payment = $('Find Payments').first().json;\nconst reference =\n  $('Extract Reference').first().json.transaction_reference;\n\nconst data = verified.data ?? {};\n\nconst expectedKobo = Number(payment.expected_amount_kobo);\n\nconst amount = Number(data.amount);\nconst receivedKobo = Math.round(amount * 100);\n\nconst currentStatus = String(\n  payment.status ?? ''\n).trim().toUpperCase();\n\nconst checks = {\n  api_success: verified.status === true,\n\n  payment_success:\n    String(data.status ?? '').toLowerCase() === 'successful',\n\n  reference_match:\n    data.transactionReference === reference &&\n    payment.transaction_reference === reference,\n\n  currency_match:\n    String(data.currency ?? '').toUpperCase() === 'NGN' &&\n    String(payment.currency ?? '').toUpperCase() === 'NGN',\n\n  test_environment:\n    String(data.domain ?? '').toLowerCase() === 'test',\n\n  amount_match:\n    Number.isSafeInteger(expectedKobo) &&\n    expectedKobo > 0 &&\n    Number.isFinite(amount) &&\n    receivedKobo === expectedKobo,\n\n  pending_payment:\n    currentStatus === 'PENDING'\n};\n\nconst validMatch = Object.values(checks).every(\n  value => value === true\n);\n\nconst failedChecks = Object.keys(checks).filter(\n  key => checks[key] === false\n);\n\nreturn [{\n  json: {\n    verified: validMatch,\n    transaction_reference: reference,\n    already_paid: currentStatus === 'PAID',\n    failed_checks: failedChecks,\n    note: validMatch\n      ? 'Payment successfully verified.'\n      : currentStatus === 'PAID'\n        ? 'Payment already recorded.'\n        : 'Payment verification unsuccessful.'\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        -100
+      ],
+      "id": "cdc22bd3-0e28-4e9b-98e2-3c957a3c8cdc",
+      "name": "Validate Verified Payment"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "850ed4f7-6e09-4a8b-9dd1-2cf555af6f89",
+              "leftValue": "={{ $json.verified }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        -100
+      ],
+      "id": "aaf19cab-eaa7-4f54-9919-7adfc50756f1",
+      "name": "If Verified"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"received\": true,\n  \"updated\": false,\n  \"note\": \"Payment was not verified or did not match the saved SubShare payment.\"\n}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1540,
+        0
+      ],
+      "id": "a38f0022-9fd9-443b-a582-406a98d6bda7",
+      "name": "Respond to Webhook1"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Payments"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "transaction_reference": "={{ $('Validate Verified Payment').first().json.transaction_reference }}",
+            "status": "PAID",
+            "paid_at": "={{ new Date().toISOString() }}"
+          },
+          "matchingColumns": [
+            "transaction_reference"
+          ],
+          "schema": [
+            {
+              "id": "transaction_reference",
+              "displayName": "transaction_reference",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "room_id",
+              "displayName": "room_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "member_name",
+              "displayName": "member_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "member_email",
+              "displayName": "member_email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "expected_amount_kobo",
+              "displayName": "expected_amount_kobo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "currency",
+              "displayName": "currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "checkout_url",
+              "displayName": "checkout_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "paid_at",
+              "displayName": "paid_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1540,
+        -200
+      ],
+      "id": "0ea05aca-57b6-4ca4-89ac-9918b60eea55",
+      "name": "Update Row on Payments"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"received\": true,\n  \"updated\": true\n}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        -200
+      ],
+      "id": "f71f5d85-10bf-4422-b340-3ad30d9932a7",
+      "name": "Respond to Webhook2"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"received\":true,\"note\":\"No valid transaction reference; ignored.\"}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        100
+      ],
+      "id": "f8e0608d-b0e8-4c60-953c-b80c855e9968",
+      "name": "NO REFERENCE"
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Extract Reference",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Reference": {
+      "main": [
+        [
+          {
+            "node": "Has Reference",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Reference": {
+      "main": [
+        [
+          {
+            "node": "Find Payments",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "NO REFERENCE",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Payments": {
+      "main": [
+        [
+          {
+            "node": "Verify with NOVAC",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify with NOVAC": {
+      "main": [
+        [
+          {
+            "node": "Validate Verified Payment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Verified Payment": {
+      "main": [
+        [
+          {
+            "node": "If Verified",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Verified": {
+      "main": [
+        [
+          {
+            "node": "Update Row on Payments",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond to Webhook1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Row on Payments": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "name": "SubShare OAU - Verify Payment",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
